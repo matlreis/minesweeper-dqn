@@ -1,0 +1,8 @@
+[project]
+name = "minesweeper-dqn"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "gymnasium>=1.4.0",
+    "numpy>=2.5.5",
+]
