@@ -1,0 +1,168 @@
+import os
+import math
+import random
+
+import matplotlib.pyplot as plt
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from itertools import count
+
+from dqn import DQN, ReplayMemory, Transition
+from minesweeper_env import MinesweeperEnv
+from params import *
+
+
+# Ambiente
+env = MinesweeperEnv()
+
+# Dispositivo de execução
+device = torch.device(
+    "cuda" if torch.cuda.is_available() else
+    "mps" if torch.backends.mps.is_available() else
+    "cpu"
+)
+
+# Inicialização dos geradores aleatórios
+random.seed(SEED)
+torch.manual_seed(SEED)
+
+# Inicialização das redes
+policy_net = DQN().to(device)
+target_net = DQN().to(device)
+target_net.load_state_dict(policy_net.state_dict())
+
+optimizer = optim.AdamW(policy_net.parameters(), lr=LR, amsgrad=True)
+memory = ReplayMemory(MEMORY_CAPACITY)
+
+steps_done = 0
+
+
+def valid_actions(state):
+    """Retorna uma máscara de ações válidas (células não reveladas)"""
+    return state[:, UNREVEALED].flatten(1)
+
+
+def random_action(state):
+    """Retorna o índice de uma ação válida aleatória"""
+    valid = valid_actions(state)[0].nonzero().flatten()
+    return valid[random.randrange(len(valid))].view(1, 1)
+
+
+def select_action(state):
+    """Escolhe uma ação com epsilon-greedy"""
+    global steps_done
+    sample = random.random()
+    eps_threshold = EPS_END + (EPS_START - EPS_END) * math.exp(-1.0 * steps_done / EPS_DECAY)
+    steps_done += 1
+    if sample > eps_threshold:
+        with torch.no_grad():
+            q_values = policy_net(state).masked_fill(~valid_actions(state), MASK_VALUE)
+            return q_values.max(1).indices.view(1, 1)
+    return random_action(state)
+
+
+def optimize_model():
+    """Realiza um passo de treino sobre um lote do replay buffer"""
+    if len(memory) < BATCH_SIZE:
+        return
+    transitions = memory.sample(BATCH_SIZE)
+    batch = Transition(*zip(*transitions))
+
+    # Estados não terminais
+    non_final_mask = torch.tensor(tuple(map(lambda s: s is not None, batch.next_state)), device=device, dtype=torch.bool)
+    non_final_next_states = torch.cat([s for s in batch.next_state if s is not None])
+    state_batch = torch.cat(batch.state)
+    action_batch = torch.cat(batch.action)
+    reward_batch = torch.cat(batch.reward)
+
+    # Q(s_t, a)
+    state_action_values = policy_net(state_batch).gather(1, action_batch)
+
+    # V(s_t+1)
+    next_state_values = torch.zeros(BATCH_SIZE, device=device)
+    with torch.no_grad():
+        next_q = target_net(non_final_next_states)  # Q-valores para todo próximo estado (incluindo inválidos)
+        next_q = next_q.masked_fill(~valid_actions(non_final_next_states), MASK_VALUE)  # Máscara de ações válidas
+        next_state_values[non_final_mask] = next_q.max(1).values
+
+    # Valor esperado
+    expected_state_action_values = (next_state_values * GAMMA) + reward_batch
+
+    # Perda de Huber
+    criterion = nn.SmoothL1Loss()
+    loss = criterion(state_action_values, expected_state_action_values.unsqueeze(1))
+
+    # Otimização do modelo
+    optimizer.zero_grad()
+    loss.backward()
+    torch.nn.utils.clip_grad_value_(policy_net.parameters(), 100)
+    optimizer.step()
+
+
+def plot_wins(episode_wins):
+    """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) ao longo do treino"""
+    plt.figure()
+    plt.title("Treino")
+    plt.xlabel("Episódio")
+    plt.ylabel("Taxa de vitória")
+
+    wins_t = torch.tensor(episode_wins, dtype=torch.float)
+    if len(wins_t) >= WINDOW:
+        means = wins_t.unfold(0, WINDOW, 1).mean(1).view(-1)
+        means = torch.cat((torch.zeros(WINDOW - 1), means))
+        plt.plot(means.numpy())
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    plt.savefig(os.path.join(RESULTS_DIR, "training.png"))
+
+
+def main():
+    print(f"Dispositivo: {device}")
+    episode_wins = []
+
+    for i_episode in range(NUM_EPISODES):
+        # Inicializa o ambiente e obtém o estado inicial
+        observation, info = env.reset(seed=SEED if i_episode == 0 else None)
+        state = torch.tensor(observation, device=device).unsqueeze(0)
+
+        for _ in count():
+            action = select_action(state)
+            observation, reward, terminated, truncated, info = env.step(action.item())
+            reward = torch.tensor([reward], device=device)
+            done = terminated or truncated
+
+            if terminated:
+                next_state = None
+            else:
+                next_state = torch.tensor(observation, device=device).unsqueeze(0)
+
+            # Guarda a transição na memória
+            memory.push(state, action, next_state, reward)
+
+            # Passa para o próximo estado
+            state = next_state
+
+            # Um passo de otimização
+            optimize_model()
+
+            # Atualização da rede alvo
+            target_net_state_dict = target_net.state_dict()
+            policy_net_state_dict = policy_net.state_dict()
+            for key in policy_net_state_dict:
+                target_net_state_dict[key] = policy_net_state_dict[key] * TAU + target_net_state_dict[key] * (1 - TAU)
+            target_net.load_state_dict(target_net_state_dict)
+
+            if done:
+                episode_wins.append(float(info["win"]))
+                break
+
+        if (i_episode + 1) % WINDOW == 0:
+            win_rate = sum(episode_wins[-WINDOW:]) / WINDOW
+            print(f"Episódio {i_episode + 1}: taxa de vitória = {win_rate:.1%}")
+
+    print("Treino concluído")
+    plot_wins(episode_wins)
+
+
+if __name__ == "__main__":
+    main()
