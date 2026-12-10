@@ -4,7 +4,12 @@ import gymnasium as gym
 
 
 class MinesweeperEnv(gym.Env):
-    def __init__(self, size: int = 9, n_mines: int = 10):
+    metadata = {
+        "render_modes": ["human", "ansi", "rgb_array"],
+        "render_fps": 4,
+    }
+
+    def __init__(self, size: int = 9, n_mines: int = 10, render_mode: Optional[str] = None):
         # Tamanho do tabuleiro (9x9 por padrão) e número de minas
         self.size = size
         self.n_mines = n_mines
@@ -21,6 +26,20 @@ class MinesweeperEnv(gym.Env):
 
         # Uma ação possível para cada célula do tabuleiro (clicar na célula)
         self.action_space = gym.spaces.Discrete(size * size)
+
+        assert render_mode is None or render_mode in self.metadata["render_modes"]
+        self.render_mode = render_mode
+
+        # Estados para visualização
+        self._last_action: Optional[tuple[int, int]] = None
+        self._exploded = False    # indica se o último clique foi em uma mina
+        self._steps = 0
+
+        # Constantes de renderização
+        self.cell_size = 40
+        self.header = 40    # cabeçalho com informações do estado atual
+        self.window = None
+        self.clock = None
 
     def _get_obs(self):
         """Converte o estado interno para o formato de observação"""
@@ -73,6 +92,12 @@ class MinesweeperEnv(gym.Env):
         self._counts[:] = 0
         self._first_click = True
         self._won = False
+        self._last_action = None
+        self._exploded = False
+        self._steps = 0
+
+        if self.render_mode == "human":
+            self._render_frame()
 
         return self._get_obs(), self._get_info()
 
@@ -80,6 +105,9 @@ class MinesweeperEnv(gym.Env):
         y, x = divmod(int(action), self.size)  # Converte o índice da ação nas coordenadas da célula
         terminated = False
         reward = 0.0
+        self._last_action = (y, x)
+        self._exploded = False
+        self._steps += 1
 
         # Se for o primeiro clique, sorteia as minas
         if self._first_click:
@@ -88,6 +116,7 @@ class MinesweeperEnv(gym.Env):
 
         # Se uma mina for clicada, o episódio termina em derrota
         if self._mines[y, x]:
+            self._exploded = True
             terminated = True
 
         # Se o clique for seguro, a célula é revelada
@@ -101,4 +130,32 @@ class MinesweeperEnv(gym.Env):
                 reward = 1.0
 
         truncated = False  # um episódio nunca é truncado nesse ambiente
+
+        if self.render_mode == "human":
+            self._render_frame()
+
         return self._get_obs(), reward, terminated, truncated, self._get_info()
+
+    def render(self):
+        """
+        Exibe o estado atual do tabuleiro conforme `self.render_mode` definido
+        na inicialização do `env`. No modo `human`, as funções `step` e `reset` 
+        já tratam a visualização. Se o modo for `None`, `render` retorna `None`.
+        """
+        if self.render_mode == "ansi":
+            return self._render_text()
+        elif self.render_mode == "rgb_array":
+            return self._render_frame()
+
+    def _render_text(self):
+        pass 
+
+    def _render_frame(self):
+        pass
+
+    def close(self):
+        if self.window is not None:
+            import pygame
+            pygame.display.quit()
+            pygame.quit()
+            self.window = None
