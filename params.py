@@ -8,8 +8,12 @@ LR = 3e-4          # taxa de aprendizado do otimizador AdamW
 
 NUM_EPISODES = 5000      # episódios de treino
 MEMORY_CAPACITY = 10000  # capacidade do replay buffer
-WINDOW = 100             # número de passos considerados na média
+WINDOW = 100             # número de episódios considerados na média
 SEED = 0
+
+REWARD_WIN = 100     # recompensa por ganhar um jogo
+REWARD_SAFE = 1      # recompensa por clicar em uma célula logicamente segura
+PENALTY_UNSAFE = 10  # penalidade máxima ao clicar em uma célula não segura quando existe uma segura
 
 UNREVEALED = 9     # canal da observação que indica células não reveladas
 MASK_VALUE = -1e9  # Q-valor atribuído a ações inválidas (células reveladas)

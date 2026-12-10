@@ -119,6 +119,7 @@ def plot_wins(episode_wins):
 def main():
     print(f"Dispositivo: {device}")
     episode_wins = []
+    average_reward = 0.0
 
     for i_episode in range(NUM_EPISODES):
         # Inicializa o ambiente e obtém o estado inicial
@@ -128,6 +129,7 @@ def main():
         for _ in count():
             action = select_action(state)
             observation, reward, terminated, truncated, info = env.step(action.item())
+            average_reward += reward / WINDOW
             reward = torch.tensor([reward], device=device)
             done = terminated or truncated
 
@@ -158,7 +160,8 @@ def main():
 
         if (i_episode + 1) % WINDOW == 0:
             win_rate = sum(episode_wins[-WINDOW:]) / WINDOW
-            print(f"Episódio {i_episode + 1}: taxa de vitória = {win_rate:.1%}")
+            print(f"Episódio {i_episode + 1}: recompensa média = {average_reward:.2f}; taxa de vitória = {win_rate:.1%}")
+            average_reward = 0.0
 
     print("Treino concluído")
     plot_wins(episode_wins)

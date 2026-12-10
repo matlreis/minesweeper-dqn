@@ -2,10 +2,13 @@ from typing import Optional
 import numpy as np
 import gymnasium as gym
 
+from params import REWARD_WIN, REWARD_SAFE, PENALTY_UNSAFE
+from solver import mine_probabilities
+
 
 class MinesweeperEnv(gym.Env):
     def __init__(self, size: int = 9, n_mines: int = 10):
-        # Tamanho do tabuleiro (9x9 por padrão) e número de minas
+        # Tamanho do tabuleiro e número de minas
         self.size = size
         self.n_mines = n_mines
 
@@ -81,8 +84,21 @@ class MinesweeperEnv(gym.Env):
         terminated = False
         reward = 0.0
 
+        # Se não for o primeiro clique, avalia a escolha e incrementa a recompensa
+        if not self._first_click:
+            probabilities = mine_probabilities(self._revealed, self._counts, self.n_mines)
+            p_mine = float(probabilities[y, x])
+
+            # Se o clique é logicamente seguro
+            if p_mine == 0:
+                reward += REWARD_SAFE
+
+            # Se o clique não for seguro e existir um que é seguro
+            elif (probabilities[~self._revealed] == 0).any():
+                reward -= PENALTY_UNSAFE * p_mine
+
         # Se for o primeiro clique, sorteia as minas
-        if self._first_click:
+        else:
             self._place_mines(safe_cell=int(action))
             self._first_click = False
 
@@ -90,7 +106,7 @@ class MinesweeperEnv(gym.Env):
         if self._mines[y, x]:
             terminated = True
 
-        # Se o clique for seguro, a célula é revelada
+        # Se a célula não for uma mina, ela é revelada
         else:
             self._reveal(y, x)
 
@@ -98,7 +114,7 @@ class MinesweeperEnv(gym.Env):
             if self._revealed.sum() == self.size * self.size - self.n_mines:
                 terminated = True
                 self._won = True
-                reward = 1.0
+                reward += REWARD_WIN
 
         truncated = False  # um episódio nunca é truncado nesse ambiente
         return self._get_obs(), reward, terminated, truncated, self._get_info()
