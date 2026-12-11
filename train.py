@@ -49,16 +49,21 @@ def random_action(state):
     return valid[random.randrange(len(valid))].view(1, 1)
 
 
-def select_action(state):
+def greedy_action(state):
+    """Escolhe a ação gulosa"""
+    with torch.no_grad():
+        q_values = policy_net(state).masked_fill(~valid_actions(state), MASK_VALUE)
+        return q_values.max(1).indices.view(1, 1)
+
+
+def epsilon_greedy_action(state):
     """Escolhe uma ação com epsilon-greedy"""
     global steps_done
     sample = random.random()
     eps_threshold = EPS_END + (EPS_START - EPS_END) * math.exp(-1.0 * steps_done / EPS_DECAY)
     steps_done += 1
     if sample > eps_threshold:
-        with torch.no_grad():
-            q_values = policy_net(state).masked_fill(~valid_actions(state), MASK_VALUE)
-            return q_values.max(1).indices.view(1, 1)
+        return greedy_action(state)
     return random_action(state)
 
 
@@ -127,7 +132,7 @@ def main():
         state = torch.tensor(observation, device=device).unsqueeze(0)
 
         for _ in count():
-            action = select_action(state)
+            action = epsilon_greedy_action(state)
             observation, reward, terminated, truncated, info = env.step(action.item())
             average_reward += reward / WINDOW
             reward = torch.tensor([reward], device=device)
