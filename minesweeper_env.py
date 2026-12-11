@@ -18,11 +18,31 @@ ANSI_NUMBERS = {                 # uma cor por contagem de minas vizinhas
     8: "\033[37m",  # cinza claro
 }
 
+# Cores RGB usadas nos modos de renderização "rgb_array" e "human"
+COLOR_BACKGROUND = (255, 255, 255)
+COLOR_TEXT = (0, 0, 0)
+COLOR_GRID = (120, 120, 120)
+COLOR_HIDDEN = (180, 180, 180)
+COLOR_REVEALED = (235, 235, 235)
+COLOR_MINE = (0, 0, 0)
+COLOR_EXPLODED = (220, 40, 40)
+COLOR_LAST_ACTION = (30, 100, 230)
+COLOR_NUMBERS = {
+    1: (0, 0, 255),
+    2: (0, 128, 0),
+    3: (255, 0, 0),
+    4: (0, 0, 128),
+    5: (128, 0, 0),
+    6: (0, 128, 128),
+    7: (128, 0, 128),
+    8: (80, 80, 80),
+}
+
 
 class MinesweeperEnv(gym.Env):
     metadata = {
         "render_modes": ["human", "ansi", "rgb_array"],
-        "render_fps": 4,
+        "render_fps": 2,
     }
 
     def __init__(self, size: int = 9, n_mines: int = 10, render_mode: Optional[str] = None):
@@ -51,11 +71,13 @@ class MinesweeperEnv(gym.Env):
         self._exploded = False    # indica se o último clique foi em uma mina
         self._steps = 0
 
-        # Constantes de renderização
-        self.cell_size = 40
-        self.header = 40    # cabeçalho com informações do estado atual
+        # Constantes do pygame
+        self.cell_size = 80
+        self.header = 80    # altura do cabeçalho
         self.window = None
         self.clock = None
+        self.font_header = None
+        self.font_cell = None
 
     def _get_obs(self):
         """Converte o estado interno para o formato de observação"""
@@ -181,8 +203,9 @@ class MinesweeperEnv(gym.Env):
             return "·"  # células sem minas vizinhas representadas como um ponto
         return f"{ANSI_NUMBERS[count]}{count}{ANSI_RESET}"
 
-    def _render_text(self):
-        """Retorna uma string com o cabeçalho do passo atual e o tabuleiro."""
+    def _header_fields(self):
+        """Retorna os campos do cabeçalho do estado atual do tabuleiro: passo, 
+        última ação, células reveladas e situação do episódio."""
         if self._won:
             status = "Vitória"
         elif self._exploded:
@@ -191,13 +214,22 @@ class MinesweeperEnv(gym.Env):
             status = "Em andamento"
         action = "-" if self._last_action is None else f"({self._last_action[0]}, {self._last_action[1]})"
         n_safe = self.size * self.size - self.n_mines
+        return [
+            f"Passo {self._steps}",
+            f"Ação: {action}",
+            f"Reveladas: {int(self._revealed.sum())}/{n_safe}",
+            status,
+        ]
+
+    def _render_text(self):
+        """Retorna uma string com o cabeçalho do passo atual e o tabuleiro."""
         lines = [
-            f"Passo {self._steps} | Ação: {action} | Reveladas: {int(self._revealed.sum())}/{n_safe} | {status}",
+            " | ".join(self._header_fields()),
             "   " + "".join(f"{x:^3}" for x in range(self.size)),  # índices das colunas
         ]
 
         for y in range(self.size):
-            row = f"{y:>2} "    # índice da coluna
+            row = f"{y:>2} "    # índice da linha
             for x in range(self.size):
                 symbol = self._cell_symbol(y, x)
                 # A célula da última ação é destacada entre colchetes
@@ -207,11 +239,72 @@ class MinesweeperEnv(gym.Env):
         return "\n".join(lines)
 
     def _render_frame(self):
-        pass
+        """Desenha o tabuleiro com pygame. No modo `human`, exibe o frame na 
+        janela e, no modo `rgb_array`, retorna o frame como ndarray (altura, 
+        largura, 3)."""
+        import pygame
+
+        cs = self.cell_size
+        width, height = self.size * cs, self.header + self.size * cs
+
+        # Os recursos do pygame são criados apenas no primeiro frame
+        if self.font_header is None:
+            pygame.font.init()
+            self.font_header = pygame.font.Font(None, 48)
+            self.font_cell = pygame.font.Font(None, 56)
+        if self.window is None and self.render_mode == "human":
+            pygame.display.init()
+            pygame.display.set_caption("Campo Minado 9x9")
+            self.window = pygame.display.set_mode((width, height))
+            self.clock = pygame.time.Clock()
+
+        canvas = pygame.Surface((width, height))
+        canvas.fill(COLOR_BACKGROUND)
+
+        fields = self._header_fields()
+        line_height = self.font_header.get_linesize()
+        for i, line in enumerate((" | ".join([fields[0], fields[1], fields[3]]), fields[2])):
+            canvas.blit(self.font_header.render(line, True, COLOR_TEXT), (8, 6 + i * line_height))
+
+        for y in range(self.size):
+            for x in range(self.size):
+                rect = pygame.Rect(x * cs, self.header + y * cs, cs, cs)
+                is_last_action = self._last_action == (y, x)
+
+                if self._exploded and is_last_action:
+                    background = COLOR_EXPLODED
+                elif self._revealed[y, x]:
+                    background = COLOR_REVEALED
+                else:
+                    background = COLOR_HIDDEN
+                pygame.draw.rect(canvas, background, rect)
+                pygame.draw.rect(canvas, COLOR_GRID, rect, width=1)
+
+                if self._mines[y, x]:
+                    pygame.draw.circle(canvas, COLOR_MINE, rect.center, cs // 5)
+                elif self._revealed[y, x] and self._counts[y, x] > 0:
+                    count = int(self._counts[y, x])
+                    text = self.font_cell.render(str(count), True, COLOR_NUMBERS[count])
+                    canvas.blit(text, text.get_rect(center=rect.center))
+
+                if is_last_action:
+                    pygame.draw.rect(canvas, COLOR_LAST_ACTION, rect, width=3)
+
+        if self.render_mode == "human":
+            self.window.blit(canvas, (0, 0))
+            pygame.event.pump()  # processa os eventos da janela para que o sistema não a considere travada
+            pygame.display.update()
+            self.clock.tick(self.metadata["render_fps"])
+        else:
+            # Transforma os índices do canvas no formato (x, y) para (y, x, 3)
+            return np.transpose(np.array(pygame.surfarray.pixels3d(canvas)), axes=(1, 0, 2))
 
     def close(self):
-        if self.window is not None:
+        if self.render_mode == "rgb_array" or self.render_mode == "human":
             import pygame
             pygame.display.quit()
             pygame.quit()
             self.window = None
+            self.clock = None
+            self.font_header = None
+            self.font_cell = None
