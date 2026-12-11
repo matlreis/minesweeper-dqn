@@ -3,6 +3,22 @@ import numpy as np
 import gymnasium as gym
 
 
+# Códigos de escape ANSI usados no modo de renderização "ansi"
+ANSI_RESET = "\033[0m"           # volta à formatação padrão do terminal
+ANSI_MINE = "\033[90m"           # cinza: mina ainda escondida do agente
+ANSI_EXPLODED = "\033[1;97;41m"  # negrito, branco sobre fundo vermelho: mina clicada
+ANSI_NUMBERS = {                 # uma cor por contagem de minas vizinhas
+    1: "\033[94m",  # azul
+    2: "\033[32m",  # verde
+    3: "\033[91m",  # vermelho
+    4: "\033[34m",  # azul escuro
+    5: "\033[31m",  # vermelho escuro
+    6: "\033[36m",  # ciano
+    7: "\033[35m",  # magenta
+    8: "\033[37m",  # cinza claro
+}
+
+
 class MinesweeperEnv(gym.Env):
     metadata = {
         "render_modes": ["human", "ansi", "rgb_array"],
@@ -147,8 +163,48 @@ class MinesweeperEnv(gym.Env):
         elif self.render_mode == "rgb_array":
             return self._render_frame()
 
+    def _cell_symbol(self, y, x):
+        """Retorna o símbolo (colorido com ANSI) que representa a célula (y, x)
+        no modo `ansi`."""
+        if self._mines[y, x]:
+            if self._exploded and self._last_action == (y, x):
+                return f"{ANSI_EXPLODED}X{ANSI_RESET}"
+            return f"{ANSI_MINE}*{ANSI_RESET}"
+
+        # Célula segura ainda não revelada
+        if not self._revealed[y, x]:
+            return "■"
+
+        # Célula revelada
+        count = int(self._counts[y, x])
+        if count == 0:
+            return "·"  # células sem minas vizinhas representadas como um ponto
+        return f"{ANSI_NUMBERS[count]}{count}{ANSI_RESET}"
+
     def _render_text(self):
-        pass 
+        """Retorna uma string com o cabeçalho do passo atual e o tabuleiro."""
+        if self._won:
+            status = "Vitória"
+        elif self._exploded:
+            status = "Derrota"
+        else:
+            status = "Em andamento"
+        action = "-" if self._last_action is None else f"({self._last_action[0]}, {self._last_action[1]})"
+        n_safe = self.size * self.size - self.n_mines
+        lines = [
+            f"Passo {self._steps} | Ação: {action} | Reveladas: {int(self._revealed.sum())}/{n_safe} | {status}",
+            "   " + "".join(f"{x:^3}" for x in range(self.size)),  # índices das colunas
+        ]
+
+        for y in range(self.size):
+            row = f"{y:>2} "    # índice da coluna
+            for x in range(self.size):
+                symbol = self._cell_symbol(y, x)
+                # A célula da última ação é destacada entre colchetes
+                row += f"[{symbol}]" if self._last_action == (y, x) else f" {symbol} "
+            lines.append(row)
+
+        return "\n".join(lines)
 
     def _render_frame(self):
         pass
