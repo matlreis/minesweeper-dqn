@@ -6,10 +6,14 @@ EPS_DECAY = 2500   # taxa de decaimento exponencial de epsilon, em passos
 TAU = 0.005        # taxa de atualização da rede alvo
 LR = 3e-4          # taxa de aprendizado do otimizador AdamW
 
-NUM_EPISODES = 5000      # episódios de treino
+NUM_EPISODES = 20000     # número máximo de episódios de treino
 MEMORY_CAPACITY = 10000  # capacidade do replay buffer
 WINDOW = 100             # número de episódios considerados na média
 SEED = 0
+
+EVAL_EVERY = 200   # a cada quantos episódios de treino a avaliação é feita
+EVAL_GAMES = 500   # número de jogos por avaliação
+EVAL_SEED = 1      # semente do primeiro jogo de avaliação
 
 REWARD_WIN = 100     # recompensa por ganhar um jogo
 REWARD_SAFE = 1      # recompensa por clicar em uma célula logicamente segura

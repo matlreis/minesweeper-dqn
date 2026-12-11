@@ -15,6 +15,7 @@ from params import *
 
 # Ambiente
 env = MinesweeperEnv()
+eval_env = MinesweeperEnv()
 
 # Dispositivo de execução
 device = torch.device(
@@ -105,6 +106,22 @@ def optimize_model():
     optimizer.step()
 
 
+def evaluate():
+    """Joga EVAL_GAMES jogos com a política gulosa e retorna a taxa de vitória"""
+    wins = 0
+    for i in range(EVAL_GAMES):
+        observation, info = eval_env.reset(seed=EVAL_SEED + i)
+        state = torch.tensor(observation, device=device).unsqueeze(0)
+        done = False
+        while not done:
+            action = greedy_action(state)
+            observation, reward, terminated, truncated, info = eval_env.step(action.item())
+            state = torch.tensor(observation, device=device).unsqueeze(0)
+            done = terminated or truncated
+        wins += info["win"]
+    return wins / EVAL_GAMES
+
+
 def plot_wins(episode_wins):
     """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) ao longo do treino"""
     plt.figure()
@@ -167,6 +184,9 @@ def main():
             win_rate = sum(episode_wins[-WINDOW:]) / WINDOW
             print(f"Episódio {i_episode + 1}: recompensa média = {average_reward:.2f}; taxa de vitória = {win_rate:.1%}")
             average_reward = 0.0
+
+        if (i_episode + 1) % EVAL_EVERY == 0:
+            print(f"Episódio {i_episode + 1}: avaliação = {evaluate():.1%}")
 
     print("Treino concluído")
     plot_wins(episode_wins)
