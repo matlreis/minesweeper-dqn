@@ -6,7 +6,8 @@ EPS_DECAY = 2500   # taxa de decaimento exponencial de epsilon, em passos
 TAU = 0.005        # taxa de atualização da rede alvo
 LR = 3e-4          # taxa de aprendizado do otimizador AdamW
 
-NUM_EPISODES = 20000     # número máximo de episódios de treino
+NUM_EPISODES = 50000     # número máximo de episódios de treino
+PATIENCE = 15            # avaliações seguidas sem melhora para interromper o treino
 MEMORY_CAPACITY = 10000  # capacidade do replay buffer
 WINDOW = 100             # número de episódios considerados na média
 SEED = 0

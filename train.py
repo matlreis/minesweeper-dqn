@@ -140,6 +140,8 @@ def plot_wins(episode_wins):
 
 def main():
     print(f"Dispositivo: {device}")
+    best_win_rate = 0.0
+    evals_without_improvement = 0
     episode_wins = []
     average_reward = 0.0
 
@@ -186,7 +188,18 @@ def main():
             average_reward = 0.0
 
         if (i_episode + 1) % EVAL_EVERY == 0:
-            print(f"Episódio {i_episode + 1}: avaliação = {evaluate():.1%}")
+            eval_win_rate = evaluate()
+            print(f"Episódio {i_episode + 1}: avaliação = {eval_win_rate:.1%}")
+
+            # Parada antecipada se a taxa de vitória não superar a melhor em PATIENCE avaliações seguidas
+            if eval_win_rate > best_win_rate:
+                best_win_rate = eval_win_rate
+                evals_without_improvement = 0
+            else:
+                evals_without_improvement += 1
+                if evals_without_improvement >= PATIENCE:
+                    print(f"Parada antecipada: {PATIENCE} avaliações seguidas sem melhora")
+                    break
 
     print("Treino concluído")
     plot_wins(episode_wins)
