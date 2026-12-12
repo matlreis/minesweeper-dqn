@@ -23,5 +23,7 @@ PENALTY_UNSAFE = 10  # penalidade máxima ao clicar em uma célula não segura q
 UNREVEALED = 9     # canal da observação que indica células não reveladas
 MASK_VALUE = -1e9  # Q-valor atribuído a ações inválidas (células reveladas)
 
+VIDEO_SEED = EVAL_GAMES + 1 # semente inédita do jogo gravado
+
 RESULTS_DIR = "results"  # pasta onde os resultados são salvos
 CHECKPOINTS_DIR = "checkpoints" # pasta onde os checkpoints do modelo são salvos

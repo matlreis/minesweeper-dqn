@@ -3,6 +3,7 @@ import math
 import random
 
 import matplotlib.pyplot as plt
+from gymnasium.wrappers import RecordVideo
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -162,6 +163,29 @@ def plot_loss(episode_losses):
     plt.close(fig)
 
 
+def record_video():
+    """Salva um vídeo de um jogo de exemplo da melhor política encontrada pelo treinamento"""
+    checkpoint = torch.load(os.path.join(CHECKPOINTS_DIR, "best.pth"), map_location=device)
+    policy_net.load_state_dict(checkpoint["policy_net"])
+
+    video_env = RecordVideo(
+        MinesweeperEnv(render_mode="rgb_array"),
+        video_folder=os.path.join(RESULTS_DIR, "videos"),
+        episode_trigger=lambda episode: True,
+        name_prefix="best_policy"
+    )
+
+    observation, info = video_env.reset(seed=VIDEO_SEED)
+    done = False
+    while not done:
+        state = torch.tensor(observation, device=device).unsqueeze(0)
+        action = greedy_action(state)
+        observation, reward, terminated, truncated, info = video_env.step(action.item())
+        done = terminated or truncated
+
+    video_env.close()
+
+
 def main():
     print(f"Dispositivo: {device}")
     best_win_rate = 0.0
@@ -243,6 +267,8 @@ def main():
     print("Treino concluído")
     plot_wins(episode_wins, eval_win_rates)
     plot_loss(episode_losses)
+    if best_win_rate > 0:   # garantir que os pesos foram salvos
+        record_video()
 
 
 if __name__ == "__main__":

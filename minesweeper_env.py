@@ -45,7 +45,7 @@ COLOR_NUMBERS = {
 class MinesweeperEnv(gym.Env):
     metadata = {
         "render_modes": ["human", "ansi", "rgb_array"],
-        "render_fps": 2,
+        "render_fps": 1,
     }
 
     def __init__(self, size: int = 9, n_mines: int = 10, render_mode: Optional[str] = None):
