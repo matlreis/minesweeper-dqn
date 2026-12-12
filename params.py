@@ -24,3 +24,4 @@ UNREVEALED = 9     # canal da observação que indica células não reveladas
 MASK_VALUE = -1e9  # Q-valor atribuído a ações inválidas (células reveladas)
 
 RESULTS_DIR = "results"  # pasta onde os resultados são salvos
+CHECKPOINTS_DIR = "checkpoints" # pasta onde os checkpoints do modelo são salvos

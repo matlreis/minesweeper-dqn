@@ -191,12 +191,20 @@ def main():
             eval_win_rate = evaluate()
             print(f"Episódio {i_episode + 1}: avaliação = {eval_win_rate:.1%}")
 
-            # Parada antecipada se a taxa de vitória não superar a melhor em PATIENCE avaliações seguidas
             if eval_win_rate > best_win_rate:
                 best_win_rate = eval_win_rate
                 evals_without_improvement = 0
+                # Salvar pesos atuais da policy net do melhor modelo
+                os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
+                checkpoint = {
+                    "policy_net": policy_net_state_dict,
+                    "episode": i_episode + 1,
+                    "eval_win_rate": eval_win_rate
+                }
+                torch.save(checkpoint, os.path.join(CHECKPOINTS_DIR, "best.pth"))
             else:
                 evals_without_improvement += 1
+                # Parada antecipada se a taxa de vitória não superar a melhor em PATIENCE avaliações seguidas
                 if evals_without_improvement >= PATIENCE:
                     print(f"Parada antecipada: {PATIENCE} avaliações seguidas sem melhora")
                     break
