@@ -1,6 +1,7 @@
 import os
 import math
 import random
+import time
 
 import matplotlib.pyplot as plt
 from gymnasium.wrappers import RecordVideo
@@ -187,6 +188,7 @@ def record_video():
 
 
 def main():
+    start_time = time.time()
     print(f"Dispositivo: {device}")
     best_win_rate = 0.0
     evals_without_improvement = 0
@@ -264,7 +266,11 @@ def main():
                     print(f"Parada antecipada: {PATIENCE} avaliações seguidas sem melhora")
                     break
 
+    end_time = time.time()
     print("Treino concluído")
+    elapsed_time = end_time - start_time    # segundos
+    minutes, seconds = divmod(int(round(elapsed_time)), 60)
+    print(f"Tempo de treinamento: {minutes:02d} min {seconds:02d} s")
     plot_wins(episode_wins, eval_win_rates)
     plot_loss(episode_losses)
     if best_win_rate > 0:   # garantir que os pesos foram salvos
