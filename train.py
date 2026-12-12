@@ -122,20 +122,26 @@ def evaluate():
     return wins / EVAL_GAMES
 
 
-def plot_wins(episode_wins):
-    """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) ao longo do treino"""
-    plt.figure()
-    plt.title("Treino")
-    plt.xlabel("Episódio")
-    plt.ylabel("Taxa de vitória")
+def plot_wins(episode_wins, eval_win_rates):
+    """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) de treino e de avaliação
+    ao longo dos episódios"""
+    fig, ax = plt.subplots()
+    ax.set_xlabel("Episódio")
+    ax.set_ylabel("Taxa de vitória")
 
     wins_t = torch.tensor(episode_wins, dtype=torch.float)
     if len(wins_t) >= WINDOW:
-        means = wins_t.unfold(0, WINDOW, 1).mean(1).view(-1)
-        means = torch.cat((torch.zeros(WINDOW - 1), means))
-        plt.plot(means.numpy())
+        means = wins_t.unfold(0, WINDOW, 1).mean(1)
+        episodes = range(WINDOW, len(wins_t) + 1)
+        ax.plot(episodes, means.numpy(), label="Treino")
+
+    eval_episodes = [EVAL_EVERY * (i + 1) for i in range(len(eval_win_rates))]
+    ax.plot(eval_episodes, eval_win_rates, label="Avaliação")
+    ax.legend()
+
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    plt.savefig(os.path.join(RESULTS_DIR, "training.png"))
+    fig.savefig(os.path.join(RESULTS_DIR, "win_rate.png"))
+    plt.close(fig)
 
 
 def main():
@@ -143,6 +149,7 @@ def main():
     best_win_rate = 0.0
     evals_without_improvement = 0
     episode_wins = []
+    eval_win_rates = []
     average_reward = 0.0
 
     for i_episode in range(NUM_EPISODES):
@@ -189,6 +196,7 @@ def main():
 
         if (i_episode + 1) % EVAL_EVERY == 0:
             eval_win_rate = evaluate()
+            eval_win_rates.append(eval_win_rate)
             print(f"Episódio {i_episode + 1}: avaliação = {eval_win_rate:.1%}")
 
             if eval_win_rate > best_win_rate:
@@ -210,7 +218,7 @@ def main():
                     break
 
     print("Treino concluído")
-    plot_wins(episode_wins)
+    plot_wins(episode_wins, eval_win_rates)
 
 
 if __name__ == "__main__":
