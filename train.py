@@ -105,6 +105,8 @@ def optimize_model():
     torch.nn.utils.clip_grad_value_(policy_net.parameters(), 100)
     optimizer.step()
 
+    return loss.detach()
+
 
 def evaluate():
     """Joga EVAL_GAMES jogos com a política gulosa e retorna a taxa de vitória"""
@@ -124,7 +126,7 @@ def evaluate():
 
 def plot_wins(episode_wins, eval_win_rates):
     """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) de treino e de avaliação
-    ao longo dos episódios"""
+    ao longo do treino"""
     fig, ax = plt.subplots()
     ax.set_xlabel("Episódio")
     ax.set_ylabel("Taxa de vitória")
@@ -144,11 +146,28 @@ def plot_wins(episode_wins, eval_win_rates):
     plt.close(fig)
 
 
+def plot_loss(episode_losses):
+    """Salva um gráfico média móvel dos últimos WINDOW episódios da loss ao longo do treino"""
+    fig, ax = plt.subplots() 
+    ax.set_xlabel("Episódios")
+    ax.set_ylabel("Loss")
+
+    losses_t = torch.tensor(episode_losses, dtype=torch.float)
+    if len(losses_t) >= WINDOW:
+        means = losses_t.unfold(0, WINDOW, 1).mean(1)
+        episodes = range(WINDOW, len(losses_t) + 1)
+        ax.plot(episodes, means.numpy())
+
+    fig.savefig(os.path.join(RESULTS_DIR, "loss.png"))
+    plt.close(fig)
+
+
 def main():
     print(f"Dispositivo: {device}")
     best_win_rate = 0.0
     evals_without_improvement = 0
     episode_wins = []
+    episode_losses = []
     eval_win_rates = []
     average_reward = 0.0
 
@@ -156,6 +175,7 @@ def main():
         # Inicializa o ambiente e obtém o estado inicial
         observation, info = env.reset(seed=SEED if i_episode == 0 else None)
         state = torch.tensor(observation, device=device).unsqueeze(0)
+        losses = []
 
         for _ in count():
             action = epsilon_greedy_action(state)
@@ -176,7 +196,9 @@ def main():
             state = next_state
 
             # Um passo de otimização
-            optimize_model()
+            loss = optimize_model()
+            if loss is not None:
+                losses.append(loss)
 
             # Atualização da rede alvo
             target_net_state_dict = target_net.state_dict()
@@ -187,6 +209,7 @@ def main():
 
             if done:
                 episode_wins.append(float(info["win"]))
+                episode_losses.append(torch.stack(losses).mean().item() if losses else float("nan"))
                 break
 
         if (i_episode + 1) % WINDOW == 0:
@@ -219,6 +242,7 @@ def main():
 
     print("Treino concluído")
     plot_wins(episode_wins, eval_win_rates)
+    plot_loss(episode_losses)
 
 
 if __name__ == "__main__":
