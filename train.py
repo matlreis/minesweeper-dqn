@@ -15,6 +15,7 @@ from params import *
 
 # Ambiente
 env = MinesweeperEnv()
+eval_env = MinesweeperEnv()
 
 # Dispositivo de execução
 device = torch.device(
@@ -49,16 +50,21 @@ def random_action(state):
     return valid[random.randrange(len(valid))].view(1, 1)
 
 
-def select_action(state):
+def greedy_action(state):
+    """Escolhe a ação gulosa"""
+    with torch.no_grad():
+        q_values = policy_net(state).masked_fill(~valid_actions(state), MASK_VALUE)
+        return q_values.max(1).indices.view(1, 1)
+
+
+def epsilon_greedy_action(state):
     """Escolhe uma ação com epsilon-greedy"""
     global steps_done
     sample = random.random()
     eps_threshold = EPS_END + (EPS_START - EPS_END) * math.exp(-1.0 * steps_done / EPS_DECAY)
     steps_done += 1
     if sample > eps_threshold:
-        with torch.no_grad():
-            q_values = policy_net(state).masked_fill(~valid_actions(state), MASK_VALUE)
-            return q_values.max(1).indices.view(1, 1)
+        return greedy_action(state)
     return random_action(state)
 
 
@@ -99,35 +105,80 @@ def optimize_model():
     torch.nn.utils.clip_grad_value_(policy_net.parameters(), 100)
     optimizer.step()
 
+    return loss.detach()
 
-def plot_wins(episode_wins):
-    """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) ao longo do treino"""
-    plt.figure()
-    plt.title("Treino")
-    plt.xlabel("Episódio")
-    plt.ylabel("Taxa de vitória")
+
+def evaluate():
+    """Joga EVAL_GAMES jogos com a política gulosa e retorna a taxa de vitória"""
+    wins = 0
+    for i in range(EVAL_GAMES):
+        observation, info = eval_env.reset(seed=EVAL_SEED + i)
+        state = torch.tensor(observation, device=device).unsqueeze(0)
+        done = False
+        while not done:
+            action = greedy_action(state)
+            observation, reward, terminated, truncated, info = eval_env.step(action.item())
+            state = torch.tensor(observation, device=device).unsqueeze(0)
+            done = terminated or truncated
+        wins += info["win"]
+    return wins / EVAL_GAMES
+
+
+def plot_wins(episode_wins, eval_win_rates):
+    """Salva um gráfico da taxa de vitória (média móvel dos últimos WINDOW episódios) de treino e de avaliação
+    ao longo do treino"""
+    fig, ax = plt.subplots()
+    ax.set_xlabel("Episódio")
+    ax.set_ylabel("Taxa de vitória")
 
     wins_t = torch.tensor(episode_wins, dtype=torch.float)
     if len(wins_t) >= WINDOW:
-        means = wins_t.unfold(0, WINDOW, 1).mean(1).view(-1)
-        means = torch.cat((torch.zeros(WINDOW - 1), means))
-        plt.plot(means.numpy())
+        means = wins_t.unfold(0, WINDOW, 1).mean(1)
+        episodes = range(WINDOW, len(wins_t) + 1)
+        ax.plot(episodes, means.numpy(), label="Treino")
+
+    eval_episodes = [EVAL_EVERY * (i + 1) for i in range(len(eval_win_rates))]
+    ax.plot(eval_episodes, eval_win_rates, label="Avaliação")
+    ax.legend()
+
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    plt.savefig(os.path.join(RESULTS_DIR, "training.png"))
+    fig.savefig(os.path.join(RESULTS_DIR, "win_rate.png"))
+    plt.close(fig)
+
+
+def plot_loss(episode_losses):
+    """Salva um gráfico média móvel dos últimos WINDOW episódios da loss ao longo do treino"""
+    fig, ax = plt.subplots() 
+    ax.set_xlabel("Episódios")
+    ax.set_ylabel("Loss")
+
+    losses_t = torch.tensor(episode_losses, dtype=torch.float)
+    if len(losses_t) >= WINDOW:
+        means = losses_t.unfold(0, WINDOW, 1).mean(1)
+        episodes = range(WINDOW, len(losses_t) + 1)
+        ax.plot(episodes, means.numpy())
+
+    fig.savefig(os.path.join(RESULTS_DIR, "loss.png"))
+    plt.close(fig)
 
 
 def main():
     print(f"Dispositivo: {device}")
+    best_win_rate = 0.0
+    evals_without_improvement = 0
     episode_wins = []
+    episode_losses = []
+    eval_win_rates = []
     average_reward = 0.0
 
     for i_episode in range(NUM_EPISODES):
         # Inicializa o ambiente e obtém o estado inicial
         observation, info = env.reset(seed=SEED if i_episode == 0 else None)
         state = torch.tensor(observation, device=device).unsqueeze(0)
+        losses = []
 
         for _ in count():
-            action = select_action(state)
+            action = epsilon_greedy_action(state)
             observation, reward, terminated, truncated, info = env.step(action.item())
             average_reward += reward / WINDOW
             reward = torch.tensor([reward], device=device)
@@ -145,7 +196,9 @@ def main():
             state = next_state
 
             # Um passo de otimização
-            optimize_model()
+            loss = optimize_model()
+            if loss is not None:
+                losses.append(loss)
 
             # Atualização da rede alvo
             target_net_state_dict = target_net.state_dict()
@@ -156,6 +209,7 @@ def main():
 
             if done:
                 episode_wins.append(float(info["win"]))
+                episode_losses.append(torch.stack(losses).mean().item() if losses else float("nan"))
                 break
 
         if (i_episode + 1) % WINDOW == 0:
@@ -163,8 +217,32 @@ def main():
             print(f"Episódio {i_episode + 1}: recompensa média = {average_reward:.2f}; taxa de vitória = {win_rate:.1%}")
             average_reward = 0.0
 
+        if (i_episode + 1) % EVAL_EVERY == 0:
+            eval_win_rate = evaluate()
+            eval_win_rates.append(eval_win_rate)
+            print(f"Episódio {i_episode + 1}: avaliação = {eval_win_rate:.1%}")
+
+            if eval_win_rate > best_win_rate:
+                best_win_rate = eval_win_rate
+                evals_without_improvement = 0
+                # Salvar pesos atuais da policy net do melhor modelo
+                os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
+                checkpoint = {
+                    "policy_net": policy_net_state_dict,
+                    "episode": i_episode + 1,
+                    "eval_win_rate": eval_win_rate
+                }
+                torch.save(checkpoint, os.path.join(CHECKPOINTS_DIR, "best.pth"))
+            else:
+                evals_without_improvement += 1
+                # Parada antecipada se a taxa de vitória não superar a melhor em PATIENCE avaliações seguidas
+                if evals_without_improvement >= PATIENCE:
+                    print(f"Parada antecipada: {PATIENCE} avaliações seguidas sem melhora")
+                    break
+
     print("Treino concluído")
-    plot_wins(episode_wins)
+    plot_wins(episode_wins, eval_win_rates)
+    plot_loss(episode_losses)
 
 
 if __name__ == "__main__":
