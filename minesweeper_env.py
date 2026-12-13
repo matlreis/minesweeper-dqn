@@ -163,19 +163,6 @@ class MinesweeperEnv(gym.Env):
             elif (probabilities[~self._revealed] == 0).any():
                 reward -= PENALTY_UNSAFE * p_mine
 
-        # Se não for o primeiro clique, avalia a escolha e incrementa a recompensa
-        if not self._first_click:
-            probabilities = mine_probabilities(self._revealed, self._counts, self.n_mines)
-            p_mine = float(probabilities[y, x])
-
-            # Se o clique é logicamente seguro
-            if p_mine == 0:
-                reward += REWARD_SAFE
-
-            # Se o clique não for seguro e existir um que é seguro
-            elif (probabilities[~self._revealed] == 0).any():
-                reward -= PENALTY_UNSAFE * p_mine
-
         # Se for o primeiro clique, sorteia as minas
         else:
             self._place_mines(safe_cell=int(action))
